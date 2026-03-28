@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>바이러스 확산 시뮬레이터</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Noto+Sans+KR:wght@300;400;500;700&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0a0c10;
+    --surface:  #111318;
+    --surface2: #181b22;
+    --border:   rgba(255,255,255,0.07);
+    --border2:  rgba(255,255,255,0.13);
+    --text:     #e8eaf0;
+    --muted:    #5a6070;
+    --c-s:      #4a9eff;
+    --c-i:      #ff4b4b;
+    --c-r:      #3ecf6e;
+    --c-d:      #6b7280;
+    --accent:   #ff4b4b;
+    --mono:     'Space Mono', monospace;
+    --sans:     'Noto Sans KR', sans-serif;
+  }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    overflow: hidden;
+  }
+
+  /* ── Layout ─────────────────────────────────────── */
+  #app {
+    display: grid;
+    grid-template-columns: 1fr 300px;
+    grid-template-rows: 48px 1fr;
+    height: 100vh;
+    gap: 0;
+  }
+
+  /* ── Header ─────────────────────────────────────── */
+  #header {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+  }
+  .header-title {
+    font-family: var(--mono);
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+  }
+  .header-title span { color: var(--accent); }
+  .header-btns { display: flex; gap: 8px; }
+  .btn {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    padding: 5px 14px;
+    border: 1px solid var(--border2);
+    border-radius: 3px;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn:hover { background: var(--surface2); color: var(--text); border-color: var(--border2); }
+  .btn.primary { border-color: var(--accent); color: var(--accent); }
+  .btn.primary:hover { background: var(--accent); color: #fff; }
+  .btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  /* ── Canvas area ────────────────────────────────── */
+  #canvas-wrap {
+    position: relative;
+    overflow: hidden;
+    background: var(--bg);
+  }
+  #canvas-wrap::before {
+    content: '';
+    position: absolute; inset: 0;
+    background:
+      linear-gradient(rgba(74,158,255,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(74,158,255,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+  #sim-canvas {
+    position: absolute;
+    top: 0; left: 0;
+    width: 100%; height: 100%;
+    z-index: 1;
+  }
+  #overlay {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    z-index: 2;
+    pointer-events: none;
+  }
+  #overlay-text {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    text-transform: uppercase;
+    opacity: 1;
+    transition: opacity 0.4s;
+  }
+  #overlay-text.hidden { opacity: 0; }
+
+  /* ── Right panel ────────────────────────────────── */
+  #panel {
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+  #panel::-webkit-scrollbar { display: none; }
+
+  .panel-section {
+    padding: 16px;
+    border-bottom: 1px solid var(--border);
+  }
+  .section-label {
+    font-family: var(--mono);
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+  }
+
+  /* ── Stats ──────────────────────────────────────── */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .stat-card {
+    background: var(--surface2);
+    border-radius: 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+  }
+  .stat-label {
+    font-size: 10px;
+    color: var(--muted);
+    font-family: var(--mono);
+    margin-bottom: 4px;
+    display: flex; align-items: center; gap: 5px;
+  }
+  .dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .stat-value {
+    font-family: var(--mono);
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .stat-bar {
+    margin-top: 5px;
+    height: 2px;
+    background: var(--border);
+    border-radius: 1px;
+    overflow: hidden;
+  }
+  .stat-bar-fill {
+    height: 100%;
+    border-radius: 1px;
+    transition: width 0.3s;
+  }
+
+  /* ── Day counter ───────────────────────────────── */
+  .day-display {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    text-align: right;
+  }
+  .day-display span { color: var(--text); font-size: 14px; }
+
+  /* ── Sliders ────────────────────────────────────── */
+  .slider-row {
+    margin-bottom: 14px;
+  }
+  .slider-header {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+  .slider-name {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--mono);
+  }
+  .slider-val {
+    font-size: 11px;
+    color: var(--text);
+    font-family: var(--mono);
+  }
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 3px;
+    background: var(--border2);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--text);
+    border: 2px solid var(--bg);
+    transition: transform 0.1s;
+  }
+  input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.3); }
+  input[type=range]::-moz-range-thumb {
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--text);
+    border: 2px solid var(--bg);
+  }
+
+  /* ── Chart ──────────────────────────────────────── */
+  #chart-canvas {
+    width: 100%;
+    height: 90px;
+    display: block;
+  }
+  .chart-legend {
+    display: flex; flex-wrap: wrap; gap: 8px;
+    margin-top: 8px;
+  }
+  .legend-item {
+    display: flex; align-items: center; gap: 4px;
+    font-size: 10px;
+    font-family: var(--mono);
+    color: var(--muted);
+  }
+  .legend-line {
+    width: 14px; height: 2px;
+    border-radius: 1px;
+  }
+
+  /* ── R0 badge ───────────────────────────────────── */
+  .r0-badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    border-radius: 3px;
+    padding: 4px 10px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 6px;
+  }
+  .r0-badge .r0-val { color: var(--text); font-weight: 700; }
+
+  /* ── Footer ─────────────────────────────────────── */
+  .panel-footer {
+    margin-top: auto;
+    padding: 12px 16px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    border-top: 1px solid var(--border);
+    line-height: 1.8;
+  }
+  kbd {
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    border-radius: 2px;
+    padding: 1px 5px;
+    font-size: 10px;
+    font-family: var(--mono);
+  }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- Header -->
+  <header id="header">
+    <div class="header-title">VIRUS_SPREAD <span>// SIR MODEL</span></div>
+    <div class="header-btns">
+      <button class="btn primary" id="btn-start" onclick="toggleRun()">▶ START</button>
+      <button class="btn" onclick="resetSim()">⟳ RESET</button>
+    </div>
+  </header>
+
+  <!-- Canvas -->
+  <div id="canvas-wrap">
+    <canvas id="sim-canvas"></canvas>
+    <div id="overlay"><div id="overlay-text">PRESS START TO RUN</div></div>
+  </div>
+
+  <!-- Right Panel -->
+  <aside id="panel">
+
+    <!-- Stats -->
+    <div class="panel-section">
+      <div class="section-label">현황</div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-label"><span class="dot" style="background:var(--c-s)"></span>건강</div>
+          <div class="stat-value" id="cnt-s" style="color:var(--c-s)">0</div>
+          <div class="stat-bar"><div class="stat-bar-fill" id="bar-s" style="background:var(--c-s);width:100%"></div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><span class="dot" style="background:var(--c-i)"></span>감염</div>
+          <div class="stat-value" id="cnt-i" style="color:var(--c-i)">0</div>
+          <div class="stat-bar"><div class="stat-bar-fill" id="bar-i" style="background:var(--c-i);width:0%"></div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><span class="dot" style="background:var(--c-r)"></span>회복</div>
+          <div class="stat-value" id="cnt-r" style="color:var(--c-r)">0</div>
+          <div class="stat-bar"><div class="stat-bar-fill" id="bar-r" style="background:var(--c-r);width:0%"></div></div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label"><span class="dot" style="background:var(--c-d)"></span>사망</div>
+          <div class="stat-value" id="cnt-d" style="color:var(--c-d)">0</div>
+          <div class="stat-bar"><div class="stat-bar-fill" id="bar-d" style="background:var(--c-d);width:0%"></div></div>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;">
+        <div class="r0-badge">감염재생산수 R0 = <span class="r0-val" id="disp-r0">2.5</span></div>
+        <div class="day-display">Day <span id="disp-day">0</span></div>
+      </div>
+    </div>
+
+    <!-- Params -->
+    <div class="panel-section">
+      <div class="section-label">파라미터</div>
+
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-name">인구 수</span>
+          <span class="slider-val" id="lbl-pop">200</span>
+        </div>
+        <input type="range" id="r-pop" min="50" max="500" step="10" value="200" oninput="syncLabel(this,'lbl-pop',v=>v)">
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-name">초기 감염자</span>
+          <span class="slider-val" id="lbl-init">3</span>
+        </div>
+        <input type="range" id="r-init" min="1" max="20" step="1" value="3" oninput="syncLabel(this,'lbl-init',v=>v)">
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-name">감염력 (R0)</span>
+          <span class="slider-val" id="lbl-r0">2.5</span>
+        </div>
+        <input type="range" id="r-r0" min="0.5" max="8" step="0.1" value="2.5" oninput="syncLabel(this,'lbl-r0',v=>parseFloat(v).toFixed(1));document.getElementById('disp-r0').textContent=parseFloat(this.value).toFixed(1)">
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-name">치사율</span>
+          <span class="slider-val" id="lbl-mort">2%</span>
+        </div>
+        <input type="range" id="r-mort" min="0" max="30" step="1" value="2" oninput="syncLabel(this,'lbl-mort',v=>v+'%')">
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-header">
+          <span class="slider-name">회복 기간 (일)</span>
+          <span class="slider-val" id="lbl-rec">14</span>
+        </div>
+        <input type="range" id="r-rec" min="3" max="30" step="1" value="14" oninput="syncLabel(this,'lbl-rec',v=>v)">
+      </div>
+
+      <div class="slider-row" style="margin-bottom:0">
+        <div class="slider-header">
+          <span class="slider-name">이동 속도</span>
+          <span class="slider-val" id="lbl-spd">1.0</span>
+        </div>
+        <input type="range" id="r-spd" min="0.2" max="3" step="0.1" value="1.0" oninput="syncLabel(this,'lbl-spd',v=>parseFloat(v).toFixed(1))">
+      </div>
+    </div>
+
+    <!-- Chart -->
+    <div class="panel-section">
+      <div class="section-label">시간별 추이</div>
+      <canvas id="chart-canvas"></canvas>
+      <div class="chart-legend">
+        <div class="legend-item"><div class="legend-line" style="background:var(--c-s)"></div>건강</div>
+        <div class="legend-item"><div class="legend-line" style="background:var(--c-i)"></div>감염</div>
+        <div class="legend-item"><div class="legend-line" style="background:var(--c-r)"></div>회복</div>
+        <div class="legend-item"><div class="legend-line" style="background:var(--c-d)"></div>사망</div>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div class="panel-footer">
+      <kbd>SPACE</kbd> 시작/정지 &nbsp; <kbd>R</kbd> 초기화
+    </div>
+  </aside>
+</div>
+
+<script>
+// ── Helpers ──────────────────────────────────────────────────────────
+function syncLabel(el, id, fmt) {
+  document.getElementById(id).textContent = fmt(el.value);
+}
+
+function getParams() {
+  return {
+    population:       +document.getElementById('r-pop').value,
+    initialInfected:  +document.getElementById('r-init').value,
+    r0:               +document.getElementById('r-r0').value,
+    mortality:        +document.getElementById('r-mort').value / 100,
+    recoveryDays:     +document.getElementById('r-rec').value,
+    speed:            +document.getElementById('r-spd').value,
+    infRadius:        15,
+  };
+}
+
+// ── Particle ─────────────────────────────────────────────────────────
+const R = 5;
+class Particle {
+  constructor(x, y, state = 'S') {
+    this.x = x; this.y = y;
+    const a = Math.random() * Math.PI * 2;
+    const s = 0.6 + Math.random() * 0.8;
+    this.vx = Math.cos(a) * s;
+    this.vy = Math.sin(a) * s;
+    this.state = state;
+    this.infTicks = 0;
+  }
+  update(W, H, spd) {
+    if (this.state === 'D') return;
+    this.x += this.vx * spd;
+    this.y += this.vy * spd;
+    if (this.x < R || this.x > W - R) { this.vx *= -1; this.x = Math.max(R, Math.min(W - R, this.x)); }
+    if (this.y < R || this.y > H - R) { this.vy *= -1; this.y = Math.max(R, Math.min(H - R, this.y)); }
+  }
+}
+
+// ── Simulation state ─────────────────────────────────────────────────
+let canvas, ctx, chartCanvas, chartCtx;
+let particles = [], isRunning = false, animId = null;
+let day = 0, tickCount = 0, historyTick = 0;
+const FPS = 60, TPD = FPS; // ticks per day
+const history = { s: [], i: [], r: [], d: [] };
+
+function initSim() {
+  const p = getParams();
+  particles = [];
+  const W = canvas.width, H = canvas.height;
+  for (let i = 0; i < p.population; i++) {
+    const x = R + Math.random() * (W - R * 2);
+    const y = R + Math.random() * (H - R * 2);
+    particles.push(new Particle(x, y, 'S'));
+  }
+  for (let i = 0; i < Math.min(p.initialInfected, p.population); i++) {
+    particles[i].state = 'I';
+  }
+  day = 0; tickCount = 0; historyTick = 0;
+  for (const k of ['s','i','r','d']) history[k] = [];
+  updateStats();
+  drawChart();
+}
+
+function step() {
+  const p = getParams();
+  const W = canvas.width, H = canvas.height;
+  const recTicks = p.recoveryDays * TPD;
+  const infProb = p.r0 / (p.recoveryDays * TPD) * 0.85;
+  const ir2 = p.infRadius * p.infRadius;
+
+  for (const pt of particles) pt.update(W, H, p.speed);
+
+  const infected = particles.filter(pt => pt.state === 'I');
+
+  for (const a of particles) {
+    if (a.state !== 'S') continue;
+    for (const b of infected) {
+      const dx = a.x - b.x, dy = a.y - b.y;
+      if (dx*dx + dy*dy < ir2 && Math.random() < infProb) {
+        a.state = 'I'; a.infTicks = 0; break;
+      }
+    }
+  }
+
+  for (const pt of infected) {
+    pt.infTicks++;
+    if (pt.infTicks >= recTicks) {
+      pt.state = Math.random() < p.mortality ? 'D' : 'R';
+    }
+  }
+
+  tickCount++;
+  historyTick++;
+  if (historyTick >= TPD / 4) {
+    historyTick = 0;
+    day++;
+    const cnt = counts();
+    history.s.push(cnt.S); history.i.push(cnt.I);
+    history.r.push(cnt.R); history.d.push(cnt.D);
+    if (history.s.length > 240) {
+      for (const k of ['s','i','r','d']) history[k].shift();
+    }
+    updateStats();
+    drawChart();
+  }
+  if (infected.length === 0) stopSim();
+}
+
+function counts() {
+  const c = { S:0, I:0, R:0, D:0 };
+  for (const p of particles) c[p.state]++;
+  return c;
+}
+
+function updateStats() {
+  const c = counts();
+  const total = particles.length || 1;
+  document.getElementById('cnt-s').textContent = c.S;
+  document.getElementById('cnt-i').textContent = c.I;
+  document.getElementById('cnt-r').textContent = c.R;
+  document.getElementById('cnt-d').textContent = c.D;
+  document.getElementById('bar-s').style.width = (c.S / total * 100).toFixed(1) + '%';
+  document.getElementById('bar-i').style.width = (c.I / total * 100).toFixed(1) + '%';
+  document.getElementById('bar-r').style.width = (c.R / total * 100).toFixed(1) + '%';
+  document.getElementById('bar-d').style.width = (c.D / total * 100).toFixed(1) + '%';
+  document.getElementById('disp-day').textContent = day;
+}
+
+// ── Draw ─────────────────────────────────────────────────────────────
+const STATE_COLOR = {
+  S: '#4a9eff', I: '#ff4b4b', R: '#3ecf6e', D: '#6b7280'
+};
+
+function draw() {
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // infection radius glow for infected
+  for (const pt of particles) {
+    if (pt.state !== 'I') continue;
+    const grd = ctx.createRadialGradient(pt.x, pt.y, R, pt.x, pt.y, 18);
+    grd.addColorStop(0, 'rgba(255,75,75,0.18)');
+    grd.addColorStop(1, 'rgba(255,75,75,0)');
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 18, 0, Math.PI * 2);
+    ctx.fillStyle = grd;
+    ctx.fill();
+  }
+
+  for (const pt of particles) {
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, R, 0, Math.PI * 2);
+    ctx.fillStyle = STATE_COLOR[pt.state];
+    ctx.fill();
+  }
+}
+
+function drawChart() {
+  const cw = chartCanvas.width, ch = chartCanvas.height;
+  chartCtx.clearRect(0, 0, cw, ch);
+
+  const n = history.s.length;
+  if (n < 2) return;
+  const total = particles.length || 1;
+  const datasets = [
+    { data: history.s, color: '#4a9eff' },
+    { data: history.r, color: '#3ecf6e' },
+    { data: history.d, color: '#6b7280' },
+    { data: history.i, color: '#ff4b4b' },
+  ];
+
+  const pad = 4;
+  const uw = cw - pad * 2, uh = ch - pad * 2;
+
+  for (const ds of datasets) {
+    chartCtx.beginPath();
+    for (let i = 0; i < n; i++) {
+      const x = pad + (i / (n - 1)) * uw;
+      const y = pad + uh - (ds.data[i] / total) * uh;
+      i === 0 ? chartCtx.moveTo(x, y) : chartCtx.lineTo(x, y);
+    }
+    chartCtx.strokeStyle = ds.color;
+    chartCtx.lineWidth = 1.5;
+    chartCtx.stroke();
+  }
+}
+
+// ── Loop ─────────────────────────────────────────────────────────────
+function loop() {
+  if (!isRunning) return;
+  step();
+  draw();
+  animId = requestAnimationFrame(loop);
+}
+
+function stopSim() {
+  isRunning = false;
+  cancelAnimationFrame(animId);
+  document.getElementById('btn-start').textContent = '▶ START';
+  document.getElementById('btn-start').classList.remove('active');
+}
+
+// ── Controls ─────────────────────────────────────────────────────────
+function toggleRun() {
+  if (particles.length === 0) initSim();
+  isRunning = !isRunning;
+  const btn = document.getElementById('btn-start');
+  if (isRunning) {
+    btn.textContent = '⏸ PAUSE';
+    btn.classList.add('active');
+    document.getElementById('overlay-text').classList.add('hidden');
+    loop();
+  } else {
+    btn.textContent = '▶ RESUME';
+    btn.classList.remove('active');
+  }
+}
+
+function resetSim() {
+  stopSim();
+  document.getElementById('btn-start').textContent = '▶ START';
+  document.getElementById('overlay-text').classList.remove('hidden');
+  initSim();
+  draw();
+}
+
+// ── Resize ────────────────────────────────────────────────────────────
+function resize() {
+  const wrap = document.getElementById('canvas-wrap');
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width  = wrap.clientWidth  * dpr;
+  canvas.height = wrap.clientHeight * dpr;
+  ctx.scale(dpr, dpr);
+  canvas.style.width  = wrap.clientWidth  + 'px';
+  canvas.style.height = wrap.clientHeight + 'px';
+
+  const cc = document.getElementById('chart-canvas');
+  const pw = cc.parentElement.clientWidth - 32;
+  chartCanvas.width  = pw * dpr;
+  chartCanvas.height = 90 * dpr;
+  chartCtx.scale(dpr, dpr);
+  cc.style.width  = pw + 'px';
+  cc.style.height = '90px';
+
+  if (particles.length > 0) {
+    initSim(); draw();
+  }
+}
+
+// ── Init ──────────────────────────────────────────────────────────────
+window.addEventListener('DOMContentLoaded', () => {
+  canvas = document.getElementById('sim-canvas');
+  ctx    = canvas.getContext('2d');
+  chartCanvas = document.getElementById('chart-canvas');
+  chartCtx    = chartCanvas.getContext('2d');
+
+  resize();
+  window.addEventListener('resize', resize);
+  initSim();
+  draw();
+});
+
+document.addEventListener('keydown', e => {
+  if (e.code === 'Space') { e.preventDefault(); toggleRun(); }
+  if (e.code === 'KeyR')  { e.preventDefault(); resetSim(); }
+});
+</script>
+</body>
+</html>
